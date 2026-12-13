@@ -182,6 +182,7 @@ class Opds2Parser final : public Print {
     bool relWishlist = false;
     bool relHistory = false;
     int acqRank = -1;
+    bool typeXtc = false;
     bool typeEpub = false;
     bool typeIndirect = false;  // application/opds-publication+json acquisition
     bool typePubDoc = false;    // application/opds-publication+json (any rel)

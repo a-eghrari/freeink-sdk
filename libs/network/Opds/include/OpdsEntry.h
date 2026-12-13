@@ -1,4 +1,6 @@
 #pragma once
+#include <strings.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -21,7 +23,7 @@ struct OpdsEntry {
   OpdsEntryType type = OpdsEntryType::NAVIGATION;
   std::string title;
   std::string author;  // Only for books
-  std::string href;    // Navigation URL or epub download URL
+  std::string href;    // Navigation URL or book download URL
   std::string id;
   // Section heading drawn above this row (group or facet-group title).
   std::string heading;
@@ -74,6 +76,19 @@ inline int opdsAcquisitionRank(const char* rel) {
   if (strcmp(rel, "borrow") == 0 || strcmp(rel, "subscribe") == 0) return 1;
   if (strcmp(rel, "buy") == 0) return 0;
   return -1;  // preview/sample, or not an acquisition rel
+}
+
+inline bool opdsXtcType(const char* type) {
+  if (!type) return false;
+  const size_t n = strcspn(type, "; \t");
+  return (n == 17 && strncasecmp(type, "application/x-xtc", n) == 0) ||
+         (n == 18 && strncasecmp(type, "application/x-xtch", n) == 0);
+}
+
+inline bool opdsXtcHref(const char* href) {
+  const size_t n = strcspn(href, "?#");
+  return (n >= 4 && strncasecmp(href + n - 4, ".xtc", 4) == 0) ||
+         (n >= 5 && strncasecmp(href + n - 5, ".xtch", 5) == 0);
 }
 
 // Shared memory bounds for both feed parsers.

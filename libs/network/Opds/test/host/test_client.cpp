@@ -3,6 +3,7 @@
 #include <deque>
 
 #include "OpdsClient.h"
+#include "OpdsPublicationDoc.h"
 
 using namespace freeink::opds;
 
@@ -142,7 +143,42 @@ void testFeedEntryLimitMetadata() {
   assert(mixedParser.truncatedEntryTotal() == 0);
 }
 
+void testXtcAcquisitions() {
+  OpdsFeedParser atom;
+  parseFeed(atom, R"(<feed>
+    <entry><title>A</title><link rel="acquisition" type="application/x-xtch" href="/1"/></entry>
+    <entry><title>B</title><link rel="download" href="/B.XtC?key=x#r"/></entry>
+    <entry><title>C</title><link rel="http://opds-spec.org/acquisition" href="c.xtch"/></entry>
+    <entry><title>D</title><link rel="acquisition" type="application/x-xtc" href="/4"/></entry>
+    <entry><title>No</title><link rel="acquisition" href="/5?q=.xtc"/></entry>
+    <entry><title>No</title><link rel="http://opds-spec.org/acquisition/sample" href="s.xtch"/></entry>
+    <entry><title>No</title><link rel="alternate" href="a.xtc"/></entry>
+    <entry><title>E</title><link rel="borrow" href="e.xtc"/>
+      <link rel="download" type="application/epub+zip" href="e.epub"/></entry>
+  </feed>)");
+  const auto rows = atom.takeEntries();
+  assert(rows.size() == 5 && rows.back().href == "e.epub");
+  for (const auto& row : rows) assert(row.type == OpdsEntryType::BOOK && !row.lcpLicense && !row.indirect);
+
+  OpdsFeedParser json;
+  parseFeed(json, R"({"publications":[
+    {"metadata":{"title":"A"},"links":[{"rel":"acquisition","type":"application/x-xtc","href":"/1"}]},
+    {"metadata":{"title":"B"},"links":[{"rel":"download","href":"b.XTCH#part"}]},
+    {"metadata":{"title":"C"},"links":[{"rel":"download","href":"reject.xtc.pdf"}]}]})");
+  const auto books = json.takeEntries();
+  assert(books.size() == 2 && !books[0].indirect && !books[1].indirect);
+  const std::string doc = R"({"metadata":{"title":"C"},"links":[
+    {"rel":"download","href":"other.pdf"},{"rel":"download","type":"application/x-xtch","href":"/3"}]})";
+  OpdsPublication publication;
+  assert(parseOpdsPublicationDoc(doc.data(), doc.size(), publication));
+  assert(publication.acquisitionHref == "/3" && !publication.indirect);
+  std::string href;
+  bool epub = true;
+  assert(resolveOpdsIndirectAcquisition(doc.data(), doc.size(), href, epub) && href == "/3" && !epub);
+}
+
 int main() {
+  testXtcAcquisitions();
   testFeedEntryLimitMetadata();
 
   // A guest-view catalog answers 200 without credentials (#4566): send the

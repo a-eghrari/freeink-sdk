@@ -104,6 +104,7 @@ void Opds2Parser::resetLink() {
   link.relSearch = link.relNext = link.relPrev = link.relFirst = link.relLast = link.relSelf = false;
   link.relShelf = link.relWishlist = link.relHistory = false;
   link.acqRank = -1;
+  link.typeXtc = false;
   link.typeEpub = false;
   link.typeIndirect = false;
   link.typePubDoc = false;
@@ -329,6 +330,7 @@ void Opds2Parser::onStringValue(const char* value, const size_t len) {
       } else if (strcmp(pendingKey, "rel") == 0) {
         applyRel(value);
       } else if (strcmp(pendingKey, "type") == 0) {
+        link.typeXtc = opdsXtcType(value);
         if (strcmp(value, "application/epub+zip") == 0) link.typeEpub = true;
         if (strcmp(value, "application/opds-publication+json") == 0) {
           link.typeIndirect = true;
@@ -513,7 +515,9 @@ void Opds2Parser::commitPubLink() {
   // reader can't download directly. Still record the purchase + price so the
   // book lists and opens its detail page; a real EPUB/indirect link, if any,
   // supplies the download href below.
-  if (!(link.typeEpub || link.typeIndirect || link.typeLcp)) {
+  const bool direct =
+      link.typeEpub || (!link.typeIndirect && !link.typeLcp && (link.typeXtc || opdsXtcHref(link.href.c_str())));
+  if (!(direct || link.typeIndirect || link.typeLcp)) {
     if (link.acqRank == 0 && !currentEntry.purchase) {
       currentEntry.purchase = true;
       if (currentEntry.detail.empty() && !link.priceValue.empty()) {
@@ -531,12 +535,12 @@ void Opds2Parser::commitPubLink() {
       link.typeEpub && (link.href.find(".epub") != std::string::npos || link.href.find("/epub/") != std::string::npos);
 
   // Preference order: higher acquisition rank (open-access > acquisition >
-  // borrow > buy); at equal rank a direct EPUB beats an indirect link; among
+  // borrow > buy); at equal rank a direct book beats an indirect link; among
   // direct EPUBs a plain .epub path beats a derived format (kepub etc.).
   bool better = currentEntry.href.empty() || link.acqRank > pubAcqRank;
   if (!better && link.acqRank == pubAcqRank) {
-    if (link.typeEpub && (currentEntry.indirect || currentEntry.lcpLicense)) {
-      better = true;  // a direct EPUB beats both an indirect hop and an LCP license
+    if (direct && (currentEntry.indirect || currentEntry.lcpLicense)) {
+      better = true;  // a direct book beats both an indirect hop and an LCP license
     } else if (link.typeEpub && !currentEntry.indirect && isPlainEpub && !pubHasPlainEpub) {
       better = true;
     } else if (link.typeLcp && currentEntry.indirect && !currentEntry.lcpLicense) {
@@ -547,7 +551,7 @@ void Opds2Parser::commitPubLink() {
 
   currentEntry.href = std::move(link.href);
   currentEntry.lcpLicense = link.typeLcp;
-  currentEntry.indirect = !link.typeEpub && !link.typeLcp;
+  currentEntry.indirect = !direct && !link.typeLcp;
   pubAcqRank = link.acqRank;
   pubHasPlainEpub = isPlainEpub;
   currentEntry.purchase = link.acqRank == 0;

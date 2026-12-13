@@ -24,11 +24,13 @@ struct PubDocCtx {
   struct {
     std::string href;
     int rank = -1;
+    bool isXtc = false;
     bool isEpub = false;
   } link;
 
   int bestRank = -1;
   bool bestIsEpub = false;
+  bool bestIsBook = false;
 };
 
 void onKey(void* ud, const char* key, size_t len) {
@@ -53,6 +55,7 @@ void onString(void* ud, const char* value, size_t len) {
     } else if (strcmp(ctx.pendingKey, "rel") == 0) {
       applyRel(ctx, value);
     } else if (strcmp(ctx.pendingKey, "type") == 0) {
+      ctx.link.isXtc = opdsXtcType(value);
       if (strcmp(value, "application/epub+zip") == 0) ctx.link.isEpub = true;
     }
   } else if (ctx.depth == ctx.linkObjectDepth + 1 && strcmp(ctx.pendingKey, "rel") == 0) {
@@ -74,13 +77,15 @@ void onObjectStart(void* ud) {
 void onObjectEnd(void* ud) {
   auto& ctx = *static_cast<PubDocCtx*>(ud);
   if (ctx.linkObjectDepth != 0 && ctx.depth == ctx.linkObjectDepth) {
-    // Prefer a real EPUB, then higher acquisition rank; commit the winner.
+    // Prefer a direct book, then higher acquisition rank; commit the winner.
     if (!ctx.link.href.empty() && ctx.link.rank >= 0) {
-      const bool better = ctx.outHref->empty() || (ctx.link.isEpub && !ctx.bestIsEpub) ||
-                          (ctx.link.isEpub == ctx.bestIsEpub && ctx.link.rank > ctx.bestRank);
+      const bool book = ctx.link.isEpub || ctx.link.isXtc || opdsXtcHref(ctx.link.href.c_str());
+      const bool better =
+          ctx.outHref->empty() || (book && !ctx.bestIsBook) || (book == ctx.bestIsBook && ctx.link.rank > ctx.bestRank);
       if (better) {
         *ctx.outHref = ctx.link.href;
         ctx.bestRank = ctx.link.rank;
+        ctx.bestIsBook = book;
         ctx.bestIsEpub = ctx.link.isEpub;
       }
     }
@@ -161,6 +166,7 @@ struct PubDoc2Ctx {
   struct {
     std::string href;
     int rank = -1;
+    bool isXtc = false;
     bool isEpub = false;
     bool isPubDoc = false;
     std::string priceValue;
@@ -277,6 +283,7 @@ void pubOnString(void* ud, const char* v, size_t len) {
         const int r = opdsAcquisitionRank(v);
         if (r > c.link.rank) c.link.rank = r;
       } else if (strcmp(c.key, "type") == 0) {
+        c.link.isXtc = opdsXtcType(v);
         if (strcmp(v, "application/epub+zip") == 0) c.link.isEpub = true;
         if (strcmp(v, "application/opds-publication+json") == 0) c.link.isPubDoc = true;
       }
@@ -341,7 +348,8 @@ void pubApplyLink(PubDoc2Ctx& c) {
   // A non-downloadable buy link (HTML checkout, format nested in
   // properties.indirectAcquisition): keep the purchase + price so the detail
   // page shows them, even without a resolvable acquisition href.
-  if (!(c.link.isEpub || c.link.isPubDoc)) {
+  const bool direct = c.link.isEpub || c.link.isXtc || (!c.link.isPubDoc && opdsXtcHref(c.link.href.c_str()));
+  if (!(direct || c.link.isPubDoc)) {
     if (c.link.rank == 0 && !c.out->purchase) {
       c.out->purchase = true;
       if (c.out->price.empty() && !c.link.priceValue.empty()) {
@@ -357,7 +365,7 @@ void pubApplyLink(PubDoc2Ctx& c) {
   if (!c.out->acquisitionHref.empty() && c.link.rank <= c.bestRank) return;
   c.bestRank = c.link.rank;
   c.out->acquisitionHref = c.link.href;
-  c.out->indirect = !c.link.isEpub;
+  c.out->indirect = !direct;
   c.out->purchase = c.link.rank == 0;
   c.out->availability = c.link.avail;
   c.out->price.clear();
