@@ -35,6 +35,11 @@ bool hostResolves(const char* host);
 class SecureClient : public Client {
  public:
   SecureClient() = default;
+#ifdef FREEINK_NET_DIAGNOSTICS
+  enum class Stage { None, Dns, Tcp, Allocation, Trust, Handshake, Timeout };
+  Stage failureStage() const { return _stage; }
+  int tlsError() const { return _tlsError; }
+#endif
   ~SecureClient() override;
 
   // Return true to abandon an in-progress connect.
@@ -95,6 +100,10 @@ class SecureClient : public Client {
   // a failure after connect() returns 0.
   bool abortRequested();
 
+#ifdef FREEINK_NET_DIAGNOSTICS
+  Stage _stage = Stage::None;
+  int _tlsError = 0;
+#endif
   WiFiClient _transport;
   AbortCallback _shouldAbort;
   bool _aborted = false;

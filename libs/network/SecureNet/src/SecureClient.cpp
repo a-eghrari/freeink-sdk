@@ -86,6 +86,10 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
   const uint32_t timeoutMs = getTimeout();
   if (abortRequested()) return 0;
   _transport.setConnectionTimeout(timeoutMs);
+#ifdef FREEINK_NET_DIAGNOSTICS
+  _stage = Stage::Tcp;
+  _tlsError = 0;
+#endif
   _tcpConnected = false;
   if (!_transport.connect(host, port)) {
     if (Serial) Serial.printf("[SecureClient] TCP connect failed (%s): %s:%u\n", label, host, port);
@@ -97,6 +101,9 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
     return 0;
   }
 
+#ifdef FREEINK_NET_DIAGNOSTICS
+  _stage = Stage::Allocation;
+#endif
   auto* ctx = wolfSSL_CTX_new(static_cast<WOLFSSL_METHOD*>(method));
   if (!ctx) {
     if (Serial) Serial.printf("[SecureClient] CTX alloc failed (%s), free heap %u\n", label, (unsigned)ESP.getFreeHeap());
@@ -108,8 +115,18 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
   if (_insecure) {
     wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_NONE, nullptr);
   } else if (_rootCA) {
-    wolfSSL_CTX_load_verify_buffer(ctx, reinterpret_cast<const unsigned char*>(_rootCA),
-                                   strlen(_rootCA), WOLFSSL_FILETYPE_PEM);
+    const int loaded = wolfSSL_CTX_load_verify_buffer(ctx, reinterpret_cast<const unsigned char*>(_rootCA),
+                                                     strlen(_rootCA), WOLFSSL_FILETYPE_PEM);
+#ifdef FREEINK_NET_DIAGNOSTICS
+    if (loaded != WOLFSSL_SUCCESS) {
+      _stage = Stage::Trust;
+      _tlsError = loaded;
+      stop();
+      return 0;
+    }
+#else
+    (void)loaded;
+#endif
   }
   wolfSSL_SetIORecv(ctx, wcRecv);
   wolfSSL_SetIOSend(ctx, wcSend);
@@ -154,6 +171,10 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
   while ((ret = wolfSSL_connect(ssl)) != WOLFSSL_SUCCESS) {
     const int err = wolfSSL_get_error(ssl, ret);
     if (!isWantIo(err)) {
+#ifdef FREEINK_NET_DIAGNOSTICS
+      _stage = Stage::Handshake;
+      _tlsError = err;
+#endif
       if (Serial) Serial.printf("[SecureClient] wolfSSL_connect failed (%s): %d\n", label, err);
       stop();
       return 0;
@@ -164,6 +185,9 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
       return 0;
     }
     if (static_cast<int32_t>(millis() - deadline) >= 0) {
+#ifdef FREEINK_NET_DIAGNOSTICS
+      _stage = Stage::Timeout;
+#endif
       if (Serial) {
         Serial.printf("[SecureClient] handshake timeout (%s): last err %d, transport %s, free heap %u\n", label, err,
                       _transport.connected() ? "up" : "down", (unsigned)ESP.getFreeHeap());
@@ -173,6 +197,9 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
     }
     delay(5);
   }
+#ifdef FREEINK_NET_DIAGNOSTICS
+  _stage = Stage::None;
+#endif
   _connected = true;
   if (Serial) {
     Serial.printf("[SecureClient] handshake ok (%s): %s / %s in %lu ms\n", label, wolfSSL_get_version(ssl),
@@ -215,6 +242,10 @@ bool SecureClient::abortRequested() {
 int SecureClient::connect(const char* host, uint16_t port) {
   _aborted = false;
   stop();
+#ifdef FREEINK_NET_DIAGNOSTICS
+  _stage = Stage::Dns;
+  _tlsError = 0;
+#endif
   if (abortRequested() || !hostResolves(host)) return 0;
   // Negotiate the highest mutually supported version rather than pinning TLS 1.3:
   // self-hosted / Let's Encrypt nginx often tops out at TLS 1.2, and a 1.3-only

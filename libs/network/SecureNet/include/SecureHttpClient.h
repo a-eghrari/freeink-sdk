@@ -238,6 +238,9 @@ class SecureHttpClient {
     // connect() is fresh until a response has completed on it.
     for (int attempt = 0; attempt < 2; ++attempt) {
       if (isAborted(shouldAbort)) return -1;
+#ifdef FREEINK_NET_DIAGNOSTICS
+      _timedOut = false;
+#endif
       if (!ensureConnected(shouldAbort)) return -1;
       // Read after ensureConnected(): if it had to reconnect, it cleared the flag.
       const bool reusing = _connKeptAlive;
@@ -348,6 +351,11 @@ class SecureHttpClient {
   const std::string& getString() const { return _body; }
   int getStatus() const { return _status; }
   int getSize() const { return static_cast<int>(_body.size()); }
+#ifdef FREEINK_NET_DIAGNOSTICS
+  SecureClient::Stage failureStage() const { return _secure.failureStage(); }
+  int tlsError() const { return _secure.tlsError(); }
+  bool timedOut() const { return _timedOut; }
+#endif
   bool responseComplete() const { return _bodyComplete; }
   bool callbackAborted() const { return _callbackAborted; }
   bool aborted() const { return _aborted; }
@@ -625,6 +633,13 @@ class SecureHttpClient {
     return true;
   }
 
+  bool deadlineElapsed() {
+#ifdef FREEINK_NET_DIAGNOSTICS
+    _timedOut = true;
+#endif
+    return false;
+  }
+
   // Reads one CRLF-terminated line (CR stripped). Returns false on timeout, a
   // closed connection with no pending data, or an over-long line.
   bool readLine(Client& c, std::string& line, unsigned long deadline, const AbortCallback& shouldAbort = nullptr) {
@@ -644,7 +659,7 @@ class SecureHttpClient {
       if (!c.connected() && c.available() == 0) return false;
       delay(1);
     }
-    return false;
+    return deadlineElapsed();
   }
 
   // Only an exact, case-insensitive CSP field may overflow the buffered-line cap.
@@ -659,7 +674,8 @@ class SecureHttpClient {
     while (static_cast<int32_t>(millis() - deadline) < 0) {
       if (isAborted(shouldAbort)) return false;
       while (c.available() > 0) {
-        if (static_cast<int32_t>(millis() - deadline) >= 0 || isAborted(shouldAbort)) return false;
+        if (static_cast<int32_t>(millis() - deadline) >= 0) return deadlineElapsed();
+        if (isAborted(shouldAbort)) return false;
         if (headerBytes >= MAX_HEADER_BYTES) return false;
         const int ch = c.read();
         if (ch < 0) break;
@@ -683,7 +699,7 @@ class SecureHttpClient {
       if (!c.connected() && c.available() == 0) return false;
       delay(1);
     }
-    return false;
+    return deadlineElapsed();
   }
 
   // Streams exactly `count` body bytes.
@@ -697,7 +713,7 @@ class SecureHttpClient {
       const int n = c.read(buf, want);
       if (n <= 0) {
         if (!c.connected() && c.available() == 0) return false;
-        if (static_cast<int32_t>(millis() - deadline) >= 0) return false;
+        if (static_cast<int32_t>(millis() - deadline) >= 0) return deadlineElapsed();
         delay(2);
         continue;
       }
@@ -717,7 +733,7 @@ class SecureHttpClient {
       const int n = c.read(buf, sizeof(buf));
       if (n <= 0) {
         if (!c.connected() && c.available() == 0) return true;
-        if (static_cast<int32_t>(millis() - deadline) >= 0) return false;
+        if (static_cast<int32_t>(millis() - deadline) >= 0) return deadlineElapsed();
         delay(2);
         continue;
       }
@@ -788,6 +804,9 @@ class SecureHttpClient {
   size_t _downloaded = 0;
   bool _reportProgress = false;
   bool _haveContentLength = false;
+#ifdef FREEINK_NET_DIAGNOSTICS
+  bool _timedOut = false;
+#endif
   bool _bodyComplete = false;
   bool _callbackAborted = false;
   bool _aborted = false;

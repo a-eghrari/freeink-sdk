@@ -159,6 +159,12 @@ int main() {
     http.setTimeout(100);
     assert(http.begin("https://a/f") && http.GET() == -1);
     assert(FakeNet::bytesRead() == 100 && fakeNow() == 100);
+#ifdef FREEINK_NET_DIAGNOSTICS
+    assert(http.timedOut());
+    reset({status + end});
+    assert(http.begin("https://a/f") && http.GET() == 200);
+    assert(!http.timedOut());
+#endif
   }
   reset({status + csp});
   FakeNet::holdOpen() = true;
