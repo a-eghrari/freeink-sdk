@@ -79,6 +79,10 @@ class SecureHttpClient {
     _insecure = false;
   }
   void setTimeout(uint32_t ms) { _timeoutMs = ms; }
+#ifdef FREEINK_NET_DIAGNOSTICS
+  // Permit a slow first reply without extending connect and body timeouts.
+  void setHeaderTimeout(uint32_t ms) { _headerTimeoutMs = ms; }
+#endif
   // Progress reporting for response bodies (download meters). Called after
   // each delivered chunk with the running byte count; never called for
   // drained redirect bodies. Returning false aborts the transfer (reported
@@ -252,7 +256,11 @@ class SecureHttpClient {
       }
       if (_reserveFullRecord && _connHttps) _secure.reserveFullRecord();
 
+#ifdef FREEINK_NET_DIAGNOSTICS
+      const unsigned long headerDeadline = millis() + (_headerTimeoutMs ? _headerTimeoutMs : _timeoutMs);
+#else
       const unsigned long headerDeadline = millis() + _timeoutMs;
+#endif
       std::string line;
       size_t headerBytes = 0;
       bool skipped = false;
@@ -805,6 +813,7 @@ class SecureHttpClient {
   bool _reportProgress = false;
   bool _haveContentLength = false;
 #ifdef FREEINK_NET_DIAGNOSTICS
+  uint32_t _headerTimeoutMs = 0;
   bool _timedOut = false;
 #endif
   bool _bodyComplete = false;
