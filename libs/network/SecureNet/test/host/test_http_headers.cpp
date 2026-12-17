@@ -164,12 +164,14 @@ int main() {
     reset({status + end});
     assert(http.begin("https://a/f") && http.GET() == 200);
     assert(!http.timedOut());
+    http.end();
     reset({status + end});
     FakeNet::readDelay() = 1;
     http.setTimeout(10);
     http.setHeaderTimeout(100);
     assert(http.begin("https://a/f") && http.GET() == 200);
     assert(http.responseComplete() && !http.timedOut());
+    http.end();
     reset({status});
     FakeNet::holdOpen() = true;
     assert(http.begin("https://a/f") && http.GET() == -1 && http.timedOut());
